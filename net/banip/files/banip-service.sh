@@ -12,6 +12,20 @@ ban_starttime="${ban_starttime%%.*}"
 ban_funlib="/usr/lib/banip-functions.sh"
 [ -z "${ban_bver}" ] && . "${ban_funlib}"
 
+# log monitor (separate procd instance 'banip-monitor' of the init script),
+# restart the log reader if it terminates (e.g. logd/ubusd unavailable or the reader crashed), exit without valid log reader/terms
+#
+if [ "${ban_action}" = "monitor" ]; then
+	f_conf
+	[ "${ban_autoblocksubnet}" = "1" ] && f_getdl
+	while :; do
+		f_monitor || exit 1
+		sleep 5
+		f_log "info" "log reader terminated, restart banIP log service"
+	done
+fi
+trap 'f_exit' EXIT
+
 # load config and set banIP environment
 #
 [ "${ban_action}" = "boot" ] && sleep "$(uci_get banip global ban_triggerdelay "20")"
@@ -44,7 +58,6 @@ fi
 #
 f_log "info" "start banIP download processes"
 f_getfeed
-[ "${ban_deduplicate}" = "1" ] && printf '\n' >"${ban_tmpfile}.deduplicate"
 
 # handle allowlistonly mode
 #
@@ -85,6 +98,21 @@ for feed in allowlist ${ban_monitorfeed} ${ban_feed} blocklist; do
 	done
 	json_select ..
 
+	# resolve the auth-key placeholder, skip the feed without a valid key
+	#
+	case "${feed_url_4}${feed_url_6}" in
+	*"{authkey}"*)
+		case "${ban_authkey}" in
+		"" | *[!A-Za-z0-9_-]*)
+			f_log "info" "skip feed '${feed}', no valid auth-key set"
+			continue
+			;;
+		esac
+		feed_url_4="$(f_feedurl "${feed_url_4}" "authkey" "${ban_authkey}")"
+		feed_url_6="$(f_feedurl "${feed_url_6}" "authkey" "${ban_authkey}")"
+		;;
+	esac
+
 	# skip incomplete feeds
 	#
 	if { [ -z "${feed_url_4}" ] && [ -z "${feed_url_6}" ]; } ||
@@ -98,17 +126,31 @@ for feed in allowlist ${ban_monitorfeed} ${ban_feed} blocklist; do
 	if [ "${ban_protov4}" = "1" ] && [ -n "${feed_url_4}" ] && [ -n "${feed_rule}" ]; then
 		feed_ipv="4"
 		if [ "${feed}" = "country" ] && [ "${ban_countrysplit}" = "1" ]; then
-			for country in ${ban_country}; do
-				(f_down "${feed}.${country}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}") &
-				[ "${cnt}" -ge "${ban_cores}" ] && wait -n
-				cnt="$((cnt + 1))"
-			done
+			if [ "${feed_url_4}" = "${feed_url_6}" ]; then
+				feed_url_6="local"
+				for country in ${ban_country}; do
+					f_down "${feed}.${country}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}"
+				done
+			else
+				for country in ${ban_country}; do
+					(f_down "${feed}.${country}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}") &
+					[ "${cnt}" -ge "${ban_cores}" ] && wait -n
+					cnt="$((cnt + 1))"
+				done
+			fi
 		elif [ "${feed}" = "asn" ] && [ "${ban_asnsplit}" = "1" ]; then
-			for asn in ${ban_asn}; do
-				(f_down "${feed}.${asn}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}") &
-				[ "${cnt}" -ge "${ban_cores}" ] && wait -n
-				cnt="$((cnt + 1))"
-			done
+			if [ "${feed_url_4}" = "${feed_url_6}" ]; then
+				feed_url_6="local"
+				for asn in ${ban_asn}; do
+					f_down "${feed}.${asn}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}"
+				done
+			else
+				for asn in ${ban_asn}; do
+					(f_down "${feed}.${asn}" "${feed_ipv}" "${feed_url_4}" "${feed_rule}" "${feed_chain:-"in"}" "${feed_flag}") &
+					[ "${cnt}" -ge "${ban_cores}" ] && wait -n
+					cnt="$((cnt + 1))"
+				done
+			fi
 		else
 			if [ "${feed_url_4}" = "${feed_url_6}" ]; then
 				feed_url_6="local"
@@ -145,6 +187,15 @@ for feed in allowlist ${ban_monitorfeed} ${ban_feed} blocklist; do
 	fi
 done
 wait
+
+# mask the auth-key in the debug error log (download utilities may print the full url)
+#
+case "${ban_authkey}" in
+"" | *[!A-Za-z0-9_-]*) ;;
+*)
+	[ -s "${ban_errorlog}" ] && "${ban_sedcmd}" -i "s/${ban_authkey}/<authkey>/g" "${ban_errorlog}"
+	;;
+esac
 f_rmset
 f_genstatus "active"
 
@@ -162,16 +213,17 @@ wait
 # end processing
 #
 f_log "info" "finish banIP processing"
-(
-	sleep 5
-	if [ "${ban_mailnotification}" = "1" ] && [ -n "${ban_mailreceiver}" ] && [ -x "${ban_mailcmd}" ]; then
-		f_mail
-	fi
-	json_cleanup
-	f_rmdir "${ban_tmpdir}"
-	rm -rf "${ban_lock}"
-) &
+if [ "${ban_mailnotification}" = "1" ] && [ -n "${ban_mailreceiver}" ] && [ -x "${ban_mailcmd}" ]; then
+	f_mail
+fi
+json_cleanup
+f_rmdir "${ban_tmpdir}"
 
-# start detached log service (infinite loop)
+# let the log monitor (separate procd instance) reload its Set caches
 #
-f_monitor
+f_monrefresh
+
+# regular end of the service run, clear the pidfile (the EXIT trap reports unexpected terminations only)
+#
+: >"${ban_pidfile}"
+rm -rf "${ban_lock}"

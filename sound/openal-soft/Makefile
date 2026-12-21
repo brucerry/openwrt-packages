@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=openal-soft
 PKG_VERSION:=1.25.2
-PKG_RELEASE:=1
+PKG_RELEASE:=3
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.gz
 PKG_SOURCE_URL:=https://codeload.github.com/kcat/openal-soft/tar.gz/$(PKG_VERSION)?
@@ -15,7 +15,11 @@ PKG_LICENSE_FILES:=BSD-3Clause COPYING LICENSE-pffft
 include $(INCLUDE_DIR)/package.mk
 include $(INCLUDE_DIR)/cmake.mk
 
+TARGET_LDFLAGS += -Wl,--as-needed
+
 CMAKE_OPTIONS +=\
+	-DALSOFT_ENABLE_MODULES=OFF \
+	-DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
 	-DALSOFT_UTILS=OFF \
 	-DALSOFT_EXAMPLES=OFF \
 	-DALSOFT_INSTALL_EXAMPLES=OFF \
@@ -25,7 +29,7 @@ define Package/openal-soft
   SECTION:=sound
   CATEGORY:=Sound
   TITLE:=OpenAL Soft
-  DEPENDS:=+libatomic +libstdcpp
+  DEPENDS:=+libstdcpp
   URL:=https://openal-soft.org
 endef
 

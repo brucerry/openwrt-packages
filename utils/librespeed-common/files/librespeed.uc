@@ -8,14 +8,55 @@
 
 'use strict';
 
-import { open, readfile, stat } from 'fs';
+import { lsdir, open, popen, readfile, stat } from 'fs';
 import { cursor } from 'uci';
 
 const STATE_DIR = '/tmp/librespeed';
 const STATE = `${STATE_DIR}/state.json`;
 const RESULT = `${STATE_DIR}/result.json`;
+const FAILED = `${STATE_DIR}/failed`;
 const LOCK = '/var/lock/librespeed.lock';
 const RUN = '/usr/libexec/librespeed-run';
+
+// The most the entries of a reply may weigh in a ubus message. ubus carries
+// no message over 1 MiB: the caller then gets nothing, and on 25.12 rpcd is
+// dropped from the bus with every object it serves. The 16 KiB left over are
+// for what goes around the entries: the reply's own table, its `resolution`
+// and `truncated` and the headers ubus adds, under 100 bytes together.
+const REPLY_BUDGET = 1024 * 1024 - 16 * 1024;
+
+// What v weighs in a ubus message under a name of klen bytes: the attribute
+// header, the name padded to four bytes, the value, and padding again. The
+// values come from JSON, so they are of the types below. Any other counts
+// as its header alone, which is how rpcd sends one.
+function blob_size(v, klen) {
+	let n = 4 + ((3 + klen + 3) & ~3);
+
+	switch (type(v)) {
+	case 'string':
+		n += length(v) + 1;
+		break;
+	case 'int':
+		n += (v >= -2147483648 && v <= 2147483647) ? 4 : 8;
+		break;
+	case 'double':
+		n += 8;
+		break;
+	case 'bool':
+		n += 1;
+		break;
+	case 'object':
+		for (let k, x in v)
+			n += blob_size(x, length(k));
+		break;
+	case 'array':
+		for (let x in v)
+			n += blob_size(x, 0);
+		break;
+	}
+
+	return (n + 3) & ~3;
+}
 
 function read_json(path) {
 	const text = readfile(path);
@@ -35,19 +76,39 @@ function read_json(path) {
 	return value;
 }
 
-// The process group of a pid, read from /proc: the runner is spawned detached
-// (start-stop-daemon -b or setsid), so its group holds the whole measurement
-// tree and nothing else. Parsed after the comm field's closing parenthesis,
-// the one place a process can put spaces.
-function pgid_of(pid) {
-	const st = readfile(`/proc/${pid}/stat`);
+// Each interface's last failure, newest first, kept until its link succeeds.
+// A name neither configured nor scheduled any more (removed, renamed) is left
+// out: no run can clear it, and a page would show a name that is gone.
+function failures() {
+	const out = [];
+	let known = null;
 
-	if (!st)
-		return 0;
+	for (let name in (lsdir(FAILED) ?? [])) {
+		if (!match(name, /^[A-Za-z0-9_]+$/))
+			continue;
 
-	const f = split(trim(substr(st, rindex(st, ')') + 1)), ' ');
+		if (known == null) {
+			const uci = cursor();
+			const main = uci.get('librespeed', 'main', 'interface');
 
-	return int(f[2] ?? 0);
+			known = {};
+			known[(main == null || main == '') ? 'wan' : main] = true;
+			uci.foreach('librespeed', 'schedule', (s) => { if (s.interface) known[s.interface] = true; });
+			uci.foreach('network', 'interface', (s) => { known[s['.name']] = true; });
+			uci.unload('librespeed');
+			uci.unload('network');
+		}
+
+		if (!known[name])
+			continue;
+
+		const m = match(readfile(`${FAILED}/${name}`) ?? '', /^([0-9]+) ([^\n]*)/);
+
+		if (m)
+			push(out, { interface: name, error: m[2], finished: int(m[1]) });
+	}
+
+	return sort(out, (a, b) => b.finished - a.finished);
 }
 
 // The lock says whether a measurement runs, not a field in a file: a process
@@ -163,19 +224,69 @@ function cron_next(line, count) {
 	return out;
 }
 
+// Synchronous: the runner takes no lock, netifd gets 5 s. It exits 1 when
+// netifd gave no dump: that is no reply, not an empty one.
+function links() {
+	if (!stat(RUN))
+		return { error: 'not installed' };
+
+	const p = popen(`${RUN} --links 2>/dev/null`, 'r');
+	let v = null;
+
+	try {
+		v = json(p?.read('all') ?? '');
+	}
+	catch (e) {
+		v = null;
+	}
+
+	const rc = p?.close();
+
+	return (rc === 0 && type(v?.interfaces) == 'object') ? v : { error: 'no reply' };
+}
+
 const methods = {
 	start: {
-		call: function() {
+		args: { interface: '' },
+		call: function(request) {
+			const iface = request.args?.interface ?? '';
+
 			if (is_running())
 				return { error: 'already running' };
 
 			if (!stat(RUN))
 				return { error: 'not installed' };
 
-			// Detached: the frontend polls status instead of waiting here.
-			system(`start-stop-daemon -S -b -x ${RUN} >/dev/null 2>&1 || ( setsid ${RUN} >/dev/null 2>&1 & )`);
+			// A UCI network interface only: any session the ACL admits gets
+			// here, and the name goes into a shell command below.
+			if (iface != '' && (type(iface) != 'string' ||
+			    !match(iface, /^[A-Za-z0-9_]+$/) ||
+			    cursor().get('network', iface) != 'interface'))
+				return { error: 'unknown interface' };
 
-			return { started: true };
+			// Refused here as the runner would: its links name every interface
+			// netifd lists (loopback aside) and those whose link is down.
+			const name = iface || config_get(cursor(), 'main', 'interface', 'wan');
+			const known = links();
+
+			if (known.error)
+				return { error: 'netifd did not answer' };
+			if (known.interfaces[name] == null)
+				return { error: 'interface disabled or not configured' };
+			if (name in (known.down ?? []))
+				return { error: 'interface is down' };
+
+			// --start returns once the run holds the lock and status names
+			// it. A start already past the checks above is refused there.
+			const arg = (iface != '') ? ` ${iface}` : '';
+			const p = popen(`${RUN} --start${arg} 2>&1`, 'r');
+			const out = trim(p?.read('all') ?? '');
+			const rc = p?.close();
+
+			if (rc === 0)
+				return { started: true };
+
+			return { error: (rc === 3) ? 'already running' : (out || 'not started') };
 		}
 	},
 
@@ -183,18 +294,14 @@ const methods = {
 		call: function() {
 			const st = read_json(STATE);
 
-			// Kill the whole process group, not just the wrapper shell:
-			// librespeed-cli and the sampler must die with it, or a "stopped"
-			// answer would leave the measurement running on inherited fds.
-			// busybox kill takes the negative pgid without `--`.
-			if (is_running() && st?.pid) {
-				const pg = pgid_of(int(st.pid));
+			// The run's trap ends librespeed-cli and the sampler with it.
+			// Only a librespeed-run is signalled, not whatever holds the pid
+			// of a stale record.
+			const pid = int(st?.pid ?? 0);
+			const cmd = (pid > 1) ? (readfile(`/proc/${pid}/cmdline`) ?? '') : '';
 
-				if (pg > 0)
-					system(`kill -TERM -${pg} 2>/dev/null`);
-				else
-					system(`kill -TERM ${int(st.pid)} 2>/dev/null`);
-			}
+			if (is_running() && index(cmd, 'librespeed-run') >= 0)
+				system(`kill -TERM ${pid} 2>/dev/null`);
 
 			return { stopped: true };
 		}
@@ -207,6 +314,10 @@ const methods = {
 			if (is_running()) {
 				const out = { running: true, phase: st.phase ?? '' };
 
+				// Written once the run is bound. A state that is not running
+				// is the last run's, not this one's.
+				if (st.running && type(st.interface) == 'string' && st.interface != '')
+					out.interface = st.interface;
 				if (st.pid)
 					out.pid = int(st.pid);
 				if (st.started) {
@@ -219,14 +330,18 @@ const methods = {
 					out.mbps = st.mbps + 0.0;
 				if (st.progress != null)
 					out.progress = int(st.progress);
+				out.failures = failures();
 
 				return out;
 			}
 
 			const out = { running: false, last_error: st.last_error ?? '' };
 
+			if (out.last_error != '' && type(st.interface) == 'string' && st.interface != '')
+				out.interface = st.interface;
 			if (st.last_finished)
 				out.last_finished = int(st.last_finished);
+			out.failures = failures();
 
 			return out;
 		}
@@ -244,6 +359,10 @@ const methods = {
 	// today is absent there). The two never mix in one response --
 	// `resolution` names the source, and a consumer comparing two windows
 	// must compare like with like.
+	// A range too big for one ubus message is cut to its newest entries, and
+	// `truncated` says so. The older part can be asked for with `to`. It is
+	// set only when entries that were asked for are missing: a `limit` that
+	// the reply satisfies is the caller's own cut and sets nothing.
 	history: {
 		args: { from: 0, to: 0, limit: 0 },
 		call: function(request) {
@@ -273,6 +392,8 @@ const methods = {
 			}
 
 			const entries = [];
+			const sizes = [];
+			let size = 0, first = 0, skipped = -1;
 			const f = open(path, 'r');
 
 			if (f) {
@@ -291,54 +412,129 @@ const methods = {
 					if (to > 0 && int(e?.epoch ?? 0) > to)
 						continue;
 
+					const n = blob_size(e, 0);
+
+					// An entry that no reply could carry even alone is left
+					// out. Where it would have stood is kept, to tell later
+					// whether it was among the entries asked for.
+					if (n > REPLY_BUDGET) {
+						skipped = length(entries);
+						continue;
+					}
+
 					push(entries, e);
+					push(sizes, n);
+					size += n;
+
+					// The oldest go first, and are let go at once: a year of
+					// raw history need not stay in memory to be cut. Entries
+					// of one epoch go together, as the archive has one a day
+					// for each interface, so that `to` can ask for the rest.
+					while (size > REPLY_BUDGET) {
+						const cut = entries[first]?.epoch;
+
+						size -= sizes[first];
+						entries[first++] = null;
+
+						while (cut != null && first < length(entries) &&
+						       entries[first]?.epoch == cut) {
+							size -= sizes[first];
+							entries[first++] = null;
+						}
+					}
 				}
 
 				f.close();
 			}
 
-			// Newest N, still oldest first.
-			const kept = (limit > 0 && length(entries) > limit)
-				? slice(entries, -limit) : entries;
+			const fit = first > 0 ? slice(entries, first) : entries;
 
-			return { resolution: resolution, entries: kept };
+			// Newest N, still oldest first.
+			const kept = (limit > 0 && length(fit) > limit)
+				? slice(fit, -limit) : fit;
+			const reply = { resolution: resolution, entries: kept };
+
+			// Only when entries that were asked for are missing: older
+			// ones that did not fit, or one left out among the newest N.
+			if ((first > 0 && (limit <= 0 || limit > length(fit))) ||
+			    (skipped >= 0 && (limit <= 0 || limit > length(entries) - skipped)))
+				reply.truncated = true;
+
+			return reply;
 		}
 	},
 
 	config: {
 		call: function() {
 			const uci = cursor();
+			const main_iface = config_get(uci, 'main', 'interface', 'wan');
+
+			// A line's section: the first enabled one naming its interface,
+			// legacy first, as librespeed.init picks it unless a hand-set
+			// interval is invalid. A bare line is legacy's.
+			const legacy = uci.get_all('librespeed', 'schedule');
+			const owners = legacy ? [ legacy ] : [];
+
+			uci.foreach('librespeed', 'schedule', (s) => { push(owners, s); });
+
+			const owner = (arg) => (arg == '') ? legacy : filter(owners, (s) =>
+				s.interface == arg &&
+				(s.enabled in [ '1', 'on', 'true', 'yes', 'enabled' ]))[0];
+			const opt = (sec, o, fallback) =>
+				(sec?.[o] == null || sec[o] == '') ? fallback : sec[o];
 
 			// The drawn schedule lives in the crontab, not in UCI: for a daily
 			// interval the time is picked at sync. Handing the line out lets
 			// the frontend show when measurements will actually run.
-			let cron = '';
+			const schedules = [];
+			let own = null;
 			const cf = open('/etc/crontabs/root', 'r');
 
 			if (cf) {
-				for (let line = cf.read('line'); length(line); line = cf.read('line'))
-					if (index(line, '/usr/libexec/librespeed-run') >= 0)
-						cron = trim(line);
+				for (let line = cf.read('line'); length(line); line = cf.read('line')) {
+					if (index(line, RUN) < 0)
+						continue;
+
+					const f = split(trim(line), /\s+/);
+					const at = index(f, RUN);
+					const arg = (at >= 0) ? (f[at + 1] ?? '') : '';
+					const sec = owner(arg);
+					const entry = {
+						interface: (arg != '') ? arg : main_iface,
+						interval: opt(sec, 'interval', '1d'),
+						days: opt(sec, 'days', '*'),
+						hours: opt(sec, 'hours', ''),
+						cron: trim(line),
+						next_runs: cron_next(line, 3)
+					};
+
+					push(schedules, entry);
+
+					if (arg == '' || sec?.['.name'] == 'schedule')
+						own = entry;
+				}
 				cf.close();
 			}
 
 			const out = {
-				interface: config_get(uci, 'main', 'interface', 'wan'),
+				interface: main_iface,
 				server: config_get(uci, 'main', 'server', 'auto'),
 				scheme: config_get(uci, 'main', 'scheme', 'auto'),
 				server_list: config_get(uci, 'main', 'server_list', ''),
+				// The legacy section and its own line, not another schedule's.
 				schedule: {
 					// What the crontab holds, not what UCI intends: a
 					// hand-set 'true' satisfies the init script's bool but
 					// not a string compare, and the page would say No while
 					// cron fires. The line is the one source of truth.
-					enabled: cron != '',
+					enabled: own != null,
 					interval: config_get(uci, 'schedule', 'interval', '1d'),
 					days: config_get(uci, 'schedule', 'days', '*'),
 					hours: config_get(uci, 'schedule', 'hours', ''),
-					cron: cron,
-					next_runs: cron != '' ? cron_next(cron, 3) : []
+					cron: own?.cron ?? '',
+					next_runs: own?.next_runs ?? []
 				},
+				schedules: schedules,
 				history: {
 					enabled: config_get(uci, 'history', 'enabled', '1') != '0',
 					path: config_get(uci, 'history', 'path',
@@ -351,6 +547,10 @@ const methods = {
 
 			return out;
 		}
+	},
+
+	links: {
+		call: links
 	}
 };
 

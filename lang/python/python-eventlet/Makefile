@@ -8,11 +8,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=python-eventlet
-PKG_VERSION:=0.41.1
+PKG_VERSION:=0.41.4
 PKG_RELEASE:=1
 
 PYPI_NAME:=eventlet
-PKG_HASH:=e91010caa1880bb511de6ce2ed2186ef3493e0762a4d3ee93e97a0fcccdaaa28
+PKG_HASH:=8921bea095741145b8a075e0d1ea3395b9518512926256a41ea0cb60bd57f73b
 
 PKG_MAINTAINER:=Alexandru Ardelean <ardeleanalex@gmail.com>
 PKG_LICENSE:=MIT

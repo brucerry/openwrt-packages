@@ -1,7 +1,8 @@
 // shunt - DNS message parser
 //
-// Parses a response far enough to answer: which name was asked for, and
-// which A/AAAA addresses came back. Never trusts a length off the wire.
+// Parses a response far enough to answer: which name was asked for, which
+// A/AAAA addresses came back, and how long the answer is good for. Never
+// trusts a length off the wire.
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Dirk Brenken <dev@brenken.org>
@@ -108,6 +109,12 @@ function fmt6(buf, off) {
 	return out;
 }
 
+// The same charset match.uc accepts. A label is 1..63 bytes by its length
+// octet already, so the class is all the regex has to check - measured three
+// times faster than testing every byte in a loop. The regex engine stops at a
+// NUL byte, so the match has to cover the whole label, not just reach $.
+const RE_LABEL = /^[a-z0-9_-]+/;
+
 export function decode_name(buf, off) {
 	let blen = length(buf), labels = [], total = 1;
 
@@ -133,13 +140,9 @@ export function decode_name(buf, off) {
 			return { err: ERR.SHORT };
 
 		let lbl = lc(substr(buf, off, len));
-		for (let i = 0; i < len; i++) {
-			let c = ord(lbl, i);
-			if ((c >= 0x61 && c <= 0x7a) || (c >= 0x30 && c <= 0x39) ||
-				c == 0x2d || c == 0x5f)
-				continue;
+		let m = match(lbl, RE_LABEL);
+		if (!m || length(m[0]) != len)
 			return { err: ERR.CHARSET };
-		}
 
 		push(labels, lbl);
 		off += len;
@@ -172,7 +175,90 @@ export function skip_name(buf, off) {
 	}
 };
 
-export function parse(buf) {
+// A name anywhere in the message, compression pointers followed - what the
+// rdata of a CNAME usually is. A pointer must lead backwards, which bounds
+// the walk by the message itself and rules out a loop. null when the name
+// does not decode; the reason does not matter to the one caller.
+export function read_name(buf, off) {
+	let blen = length(buf), labels = [], total = 1, limit = off;
+
+	while (true) {
+		if (off >= blen)
+			return null;
+
+		let len = ord(buf, off);
+
+		if ((len & LBL_MASK) == LBL_PTR) {
+			if (off + 2 > blen)
+				return null;
+
+			let to = ((len & 0x3f) << 8) | ord(buf, off + 1);
+
+			if (to >= limit)
+				return null;
+
+			off = limit = to;
+			continue;
+		}
+
+		if (len & LBL_MASK)
+			return null;
+
+		off++;
+		if (!len)
+			break;
+
+		total += len + 1;
+		if (total > LIM.name || off + len > blen)
+			return null;
+
+		let lbl = lc(substr(buf, off, len));
+		let m = match(lbl, RE_LABEL);
+		if (!m || length(m[0]) != len)
+			return null;
+
+		push(labels, lbl);
+		off += len;
+	}
+
+	return join('.', labels);
+};
+
+// The CNAME targets of the answer section in the order they appear, which
+// is the order of the chain. Only the names - addresses are formatted by
+// answers(), once a name is known to be wanted.
+export function cnames(buf, q) {
+	let blen = length(buf), off = q.next, out = [];
+
+	for (let i = 0; i < q.ancount; i++) {
+		off = skip_name(buf, off);
+		if (off === null || off + RR_FIXED > blen)
+			return out;
+
+		let rtype = u16at(buf, off);
+		let rdlen = u16at(buf, off + 8);
+		off += RR_FIXED;
+
+		if (off + rdlen > blen)
+			return out;
+
+		if (rtype == TYPE.CNAME) {
+			let n = read_name(buf, off);
+
+			if (n != null)
+				push(out, n);
+		}
+
+		off += rdlen;
+	}
+
+	return out;
+};
+
+// Header and question only: enough to decide whether a message is wanted
+// at all. Most answers on a segment belong to no policy, and formatting their
+// addresses first would cost more than everything else a frame goes through.
+export function question(buf) {
 	let blen = length(buf ?? '');
 
 	if (blen > LIM.msg)
@@ -204,12 +290,22 @@ export function parse(buf) {
 	if (off + 4 > blen)
 		return { ok: false, err: ERR.SHORT };
 
-	let qtype = u16at(buf, off);
-	off += 4;
+	return {
+		ok: true,
+		id: u16at(buf, 0),
+		qname: q.name,
+		qtype: u16at(buf, off),
+		ancount,
+		next: off + 4
+	};
+};
 
-	let a = [], aaaa = [];
+// The answer section of a message question() accepted.
+export function answers(buf, q) {
+	let blen = length(buf), off = q.next;
+	let a = [], aaaa = [], ttl = null;
 
-	for (let i = 0; i < ancount; i++) {
+	for (let i = 0; i < q.ancount; i++) {
 		off = skip_name(buf, off);
 		if (off === null)
 			return { ok: false, err: ERR.SHORT };
@@ -218,8 +314,15 @@ export function parse(buf) {
 			return { ok: false, err: ERR.SHORT };
 
 		let rtype = u16at(buf, off);
+		let rttl = (u16at(buf, off + 4) << 16) | u16at(buf, off + 6);
 		let rdlen = u16at(buf, off + 8);
 		off += RR_FIXED;
+
+		// A TTL with the top bit set is to be read as zero (RFC 2181 8);
+		// taken as it is, it would be clamped to the longest lifetime
+		// instead of the shortest.
+		if (rttl & 0x80000000)
+			rttl = 0;
 
 		if (off + rdlen > blen)
 			return { ok: false, err: ERR.RDLEN };
@@ -235,15 +338,35 @@ export function parse(buf) {
 			push(aaaa, fmt6(buf, off));
 		}
 
+		// The records of one RRset share a TTL (RFC 2181 5.2); across the
+		// sets of a message the shortest one bounds the whole answer.
+		if ((rtype == TYPE.A || rtype == TYPE.AAAA) &&
+			(ttl == null || rttl < ttl))
+			ttl = rttl;
+
 		off += rdlen;
 	}
 
+	return { ok: true, a, aaaa, ttl };
+};
+
+// Both in one go, for a caller that wants the whole message regardless.
+export function parse(buf) {
+	let q = question(buf);
+	if (!q.ok)
+		return q;
+
+	let r = answers(buf, q);
+	if (!r.ok)
+		return r;
+
 	return {
 		ok: true,
-		id: u16at(buf, 0),
-		qname: q.name,
-		qtype,
-		a,
-		aaaa
+		id: q.id,
+		qname: q.qname,
+		qtype: q.qtype,
+		a: r.a,
+		aaaa: r.aaaa,
+		ttl: r.ttl
 	};
 };
