@@ -1,11 +1,11 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=python-boto3
-PKG_VERSION:=1.43.67
+PKG_VERSION:=1.44.22
 PKG_RELEASE:=1
 
 PYPI_NAME:=boto3
-PKG_HASH:=75fe983b70d39cfdc274dc51f9bb02b8a0a104bdad4fa073c1af85a35e707c91
+PKG_HASH:=935fa4ec62e5dba5dda81175694249275b1c06a978d510de07670051428aff1d
 
 PKG_MAINTAINER:=Alexandru Ardelean <ardeleanalex@gmail.com>
 PKG_LICENSE:=Apache-2.0

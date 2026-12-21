@@ -50,6 +50,7 @@ For a typical setup these few steps are enough to get banIP up and running — s
 
 | Feed                | Focus                          | Inbound | Outbound | Proto/Port        | Information                                                  |
 | :------------------ | :----------------------------- | :-----: | :------: | :---------------: | :----------------------------------------------------------- |
+| abuseipdb           | AbuseIPDB worst offenders      |    x    |          |                   | [Link](https://github.com/borestad/blocklist-abuseipdb)      |
 | asn                 | ASN segments                   |    x    |          |                   | [Link](https://asn.ipinfo.app)                               |
 | backscatterer       | backscatterer IPs              |    x    |          |                   | [Link](https://www.uceprotect.net/en/index.php)              |
 | becyber             | malicious attacker IPs         |    x    |          |                   | [Link](https://github.com/duggytuxy/malicious_ip_addresses)  |
@@ -69,7 +70,7 @@ For a typical setup these few steps are enough to get banIP up and running — s
 | firehol3            | firehol level 3 compilation    |    x    |          |                   | [Link](https://iplists.firehol.org/?ipset=firehol_level3)    |
 | firehol4            | firehol level 4 compilation    |    x    |          |                   | [Link](https://iplists.firehol.org/?ipset=firehol_level4)    |
 | greensnow           | suspicious server IPs          |    x    |          |                   | [Link](https://greensnow.co)                                 |
-| hagezi              | Threat IP blocklist            |         |    x     | tcp, udp: 80, 443 | [Link](https://github.com/hagezi/dns-blocklists)             |
+| hagezi              | Threat IP blocklist            |         |    x     |                   | [Link](https://github.com/hagezi/dns-blocklists)             |
 | ipblackhole         | blackhole IPs                  |    x    |          |                   | [Link](https://github.com/BlackHoleMonster/IP-BlackHole)     |
 | ipexdbl             | IPEX dynamic blocklists        |    x    |          |                   | [Link](https://github.com/ZEROF/ipextractor)                 |
 | ipsum               | malicious IPs                  |    x    |          |                   | [Link](https://github.com/stamparm/ipsum)                    |
@@ -78,15 +79,15 @@ For a typical setup these few steps are enough to get banIP up and running — s
 | proxy               | open proxies                   |    x    |    x     |                   | [Link](https://iplists.firehol.org/?ipset=proxylists)        |
 | spamhaus            | Spamhaus DROP                  |    x    |    x     |                   | [Link](https://www.spamhaus.org/blocklists/)                 |
 | threat              | emerging threats               |    x    |    x     |                   | [Link](https://rules.emergingthreats.net)                    |
+| threatfox           | ThreatFox IOC IPs              |         |    x     |                   | [Link](https://threatfox.abuse.ch)                           |
 | threatview          | malicious IPs                  |    x    |    x     |                   | [Link](https://threatview.io)                                |
 | tor                 | tor exit nodes                 |    x    |    x     |                   | [Link](https://www.dan.me.uk)                                |
 | turris              | turris sentinel blocklist      |    x    |          |                   | [Link](https://view.sentinel.turris.cz)                      |
 | uceprotect1         | spam protection level 1        |    x    |          |                   | [Link](https://www.uceprotect.net/en/index.php)              |
 | uceprotect2         | spam protection level 2        |    x    |          |                   | [Link](https://www.uceprotect.net/en/index.php)              |
 | uceprotect3         | spam protection level 3        |    x    |          |                   | [Link](https://www.uceprotect.net/en/index.php)              |
-| urlhaus             | urlhaus IDS IPs                |         |    x     | tcp, udp: 80, 443 | [Link](https://urlhaus.abuse.ch)                             |
-| urlvir              | malware related IPs            |         |    x     | tcp, udp: 80, 443 | [Link](https://iplists.firehol.org/?ipset=urlvir)            |
-| webclient           | malware related IPs            |         |    x     | tcp, udp: 80, 443 | [Link](https://iplists.firehol.org/?ipset=firehol_webclient) |
+| urlhaus             | urlhaus malware IPs            |         |    x     |                   | [Link](https://urlhaus.abuse.ch)                             |
+| webclient           | malware related IPs            |         |    x     |                   | [Link](https://iplists.firehol.org/?ipset=firehol_webclient) |
 | voip                | VoIP fraud blocklist           |    x    |          |                   | [Link](https://voipbl.org)                                   |
 | vpn                 | vpn IPs                        |    x    |    x     |                   | [Link](https://github.com/X4BNet/lists_vpn)                  |
 | vpndc               | vpn datacenter IPs             |    x    |    x     |                   | [Link](https://github.com/X4BNet/lists_vpn)                  |
@@ -114,7 +115,7 @@ For a typical setup these few steps are enough to get banIP up and running — s
 * Optionally screens the allowed IP segments in `allowlist only` mode as well, i.e. the log monitor may ban attackers from an explicitly allowed segment while the local allowlist entries stay exempt (see `ban_monitorallowed`)
 * Supports external allowlist URLs to reference additional IPv4/IPv6 feeds
 * Optionally always allow certain protocols/destination ports in the inbound chain
-* Deduplicate IPs across all Sets (single IPs only, no intervals)
+* Deduplicate IPs across all Sets with the same direction and port limitation (single IPs only, no intervals)
 * Implements BCP38 ingress filtering to prevent IP address spoofing
 * Provides comprehensive runtime information
 * Provides a detailed Set report, incl. a map that shows the geolocation of your own uplink addresses (in green) and the location of potential attackers (in red), drawn from local country outlines without any tile service
@@ -196,6 +197,9 @@ The `report` sub-command accepts an output mode: `text` (default, human-readable
 | ban_icmplimit           | option | 25                            | threshold in number of packets to detect icmp DoS in prerouting chain. A value of `0` disables this safeguard     |
 | ban_synlimit            | option | 10                            | threshold in number of packets to detect syn DoS in prerouting chain. A value of `0` disables this safeguard      |
 | ban_udplimit            | option | 100                           | threshold in number of packets to detect udp DoS in prerouting chain. A value of `0` disables this safeguard      |
+| ban_icmpburstlimit      | option | 5                             | burst size in packets for the icmp DoS threshold, short spikes up to this size pass before the threshold applies  |
+| ban_synburstlimit       | option | 5                             | burst size in packets for the syn DoS threshold, short spikes up to this size pass before the threshold applies   |
+| ban_udpburstlimit       | option | 5                             | burst size in packets for the udp DoS threshold, short spikes up to this size pass before the threshold applies   |
 | ban_logprerouting       | option | 0                             | log suspicious packets in the prerouting chain                                                                    |
 | ban_loginbound          | option | 0                             | log suspicious packets in the inbound chain (wan-input and wan-forward)                                           |
 | ban_logoutbound         | option | 0                             | log suspicious packets in the outbound chain (lan-forward)                                                        |
@@ -222,15 +226,15 @@ The `report` sub-command accepts an output mode: `text` (default, human-readable
 | ban_vlanblock           | list   | -                             | always block certain VLAN forwards, e.g. br-lan.10                                                                |
 | ban_trigger             | list   | -                             | logical reload trigger interface(s), e.g. `wan` and `wan6`                                                        |
 | ban_triggerdelay        | option | 20                            | trigger timeout during interface reload and boot                                                                  |
-| ban_deduplicate         | option | 1                             | deduplicate IP addresses across all active Sets (see optional feed flag `dup` below)                              |
+| ban_deduplicate         | option | 1                             | deduplicate IP addresses across all active Sets with the same direction and port limitation                       |
 | ban_splitsize           | option | 0                             | split the processing/loading of Sets in chunks of n lines/members (saves RAM)                                     |
 | ban_cores               | option | - / autodetect                | limit the cpu cores used by banIP; only auto-detection is memory-capped                                           |
 | ban_nftloglevel         | option | warn                          | nft loglevel, values: emerg, alert, crit, err, warn, notice, info, debug                                          |
 | ban_nftpriority         | option | -100                          | nft priority for the banIP table (the prerouting table is fixed to priority -150)                                 |
 | ban_nftpolicy           | option | memory                        | nft policy for banIP-related Sets, values: memory, performance                                                    |
-| ban_nftexpiry           | option | -                             | expiry time (ms|s|m|h|d|w) for auto added blocklist members (also controls the monitor cache refresh interval)    |
+| ban_nftexpiry           | option | -                             | expiry time (ms|s|m|h|d) for auto added blocklist members (also controls the monitor cache refresh interval)      |
 | ban_nftretry            | option | 3                             | number of Set load attempts in case of an error                                                                   |
-| ban_nftcount            | option | 0                             | enable nft counter for every Set element                                                                          |
+| ban_nftcount            | option | 0                             | enable nft counter for every Set element and for the base chain rules                                             |
 | ban_bcp38               | option | 0                             | block packets with spoofed source IP addresses in all supported chains                                            |
 | ban_map                 | option | 0                             | enable a GeoIP Map with suspicious Set elements                                                                   |
 | ban_feed                | list   | -                             | external download feeds, e.g. `yoyo`, `doh`, `country` or `talos` (see feed table)                                |
@@ -239,14 +243,13 @@ The `report` sub-command accepts an output mode: `text` (default, human-readable
 | ban_region              | list   | -                             | Regional Internet Registry (RIR) country selection. Supported regions are: AFRINIC, ARIN, APNIC, LACNIC and RIPE  |
 | ban_country             | list   | -                             | country iso codes for the `country` feed, e.g. `ru`                                                               |
 | ban_countrysplit        | option | -                             | the selected countries are stored in separate Sets                                                                |
+| ban_authkey             | option | -                             | auth-key for feeds with an `{authkey}` URL placeholder, e.g. the abuse.ch key for `urlhaus` and `threatfox`       |
 | ban_blockpolicy         | option | drop                          | `drop` packets silently on input and forwardwan chains or actively `reject` the traffic                           |
 | ban_feedin              | list   | -                             | limit the selected feeds to the inbound chain (wan-input and wan-forward)                                         |
 | ban_feedout             | list   | -                             | limit the selected feeds to the outbound chain (lan-forward)                                                      |
 | ban_feedinout           | list   | -                             | set the selected feeds to the inbound and outbound chain (lan-forward)                                            |
 | ban_feedreset           | list   | -                             | override the default feed configuration and remove existing port/protocol limitations                             |
-| ban_feedcomplete        | list   | -                             | opt out the selected feeds from the deduplication process                                                         |
 | ban_fetchcmd            | option | - / autodetect                | `uclient-fetch`, `wget` or `curl`                                                                                 |
-| ban_fetchparm           | option | - / autodetect                | set the config options for the selected download utility                                                          |
 | ban_fetchretry          | option | 5                             | number of download attempts in case of an error (not supported by uclient-fetch)                                  |
 | ban_fetchinsecure       | option | 0                             | don't check SSL server certificates during download                                                               |
 | ban_mailreceiver        | option | -                             | receiver address for banIP related notification E-Mails                                                           |
@@ -295,9 +298,9 @@ The `report` sub-command accepts an output mode: `text` (default, human-readable
     dns.v6               | 251          | -                     | ON: 0                 | tcp, udp: 53, 853     |
     doh.v4               | 1663         | -                     | ON: 0                 | tcp, udp: 80, 443     |
     doh.v6               | 1204         | -                     | ON: 0                 | tcp, udp: 80, 443     |
-    hagezi.v4            | 39535        | -                     | ON: 0                 | tcp, udp: 80, 443     |
+    hagezi.v4            | 39535        | -                     | ON: 0                 | -                     |
     ---------------------+--------------+-----------------------+-----------------------+-----------------------+------------------------
-    13                   | 138155       | 4 (362)               | 13 (2851)             | 10                    | 5
+    13                   | 138155       | 4 (362)               | 13 (2851)             | 8                     | 5
 ```
 
 **banIP runtime information**  
@@ -306,17 +309,17 @@ The `report` sub-command accepts an output mode: `text` (default, human-readable
 ~# /etc/init.d/banip status
 ::: banIP runtime information
   + status            : active (nft: ✔, monitor: ✔)
-  + frontend_ver      : 1.8.9-r1
-  + backend_ver       : 1.8.9-r1
-  + element_count     : 138 148 (chains: 7, sets: 13, rules: 50)
-  + active_feeds      : allowlist.v4MAC, allowlist.v6MAC, allowlist.v4, allowlist.v6, dns.v4, blocklist.v4MAC, blocklist.v6MAC, doh.v6, blocklist.v4, doh.v4, blocklist.v6, dns.v6, hagezi.v4
-  + active_devices    : wan: pppoe-wan / wan-if: wan, wan_6 / vlan-allow: - / vlan-block: -
-  + active_uplink     : 5.73.162.23, 2a13:4800:204:319e:b26d:238b:d7fe:8213
-  + nft_info          : ver: 1.1.6-r1, priority: -100, policy: performance, loglevel: warn, expiry: 2h, limit (icmp/syn/udp): 25/10/100
+  + frontend_ver      : 1.9.0-r1
+  + backend_ver       : 1.9.0-r1
+  + element_count     : 111 582 (chains: 7, sets: 21, rules: 50)
+  + active_feeds      : allowlist.v4MAC, allowlist.v6MAC, allowlist.v4, allowlist.v6, cinsscore.v4, debl.v4, country.v6, debl.v6, doh.v4, doh.v6, spamhaus.v4, ipthreat.v4, country.v4, spamhaus.v6, threat.v4, turris.v4, turris.v6, blocklist.v4MAC, blocklist.v6MAC, blocklist.v4, blocklist.v6
+  + active_devices    : trigger: wan / wan: pppoe-wan / wan-if: wan, wan_6 / vlan-allow: - / vlan-block: -
+  + active_uplink     : 46.167.33.169, 2a04:5700:304:ea66:e1fa:9a7f:ff78:ec41
+  + nft_info          : ver: 1.1.6-r4, priority: -100, policy: performance, loglevel: warn, expiry: 2h, limit (icmp/syn/udp): 25/10/100, loglimit (rate/burst): 10/5
   + run_info          : base: /mnt/data/banIP, backup: /mnt/data/banIP/backup, report: /mnt/data/banIP/report, error: /mnt/data/banIP/error
-  + run_flags         : auto: ✔, proto (4/6): ✔/✔, bcp38: ✔, log (pre/in/out): ✘/✘/✔, count: ✔, dedup: ✔, split: ✘, custom feed: ✘, allowed only: ✘
-  + last_run          : mode: restart, 2026-01-12 06:16:19, duration: 0m 36s, memory: 1446.84 MB available
-  + system_info       : cores: 4, log: logread, fetch: curl, Bananapi BPI-R3, mediatek/filogic, OpenWrt SNAPSHOT (r32542-bf46d119a2)
+  + run_flags         : auto: ✔, proto (4/6): ✔/✔, bcp38: ✔, log (pre/in/out): ✘/✘/✘, count: ✔, dedup: ✔, split: ✘, custom feed: ✘, allowed only: ✘, debug: ✔
+  + last_run          : mode: restart, date / time: 2026-09-19 15:27:29, duration: 0m 28s, memory: 1122.99 MB available
+  + system_info       : cores: 4, log: logread, fetch: curl, Bananapi BPI-R3, mediatek/filogic, OpenWrt SNAPSHOT (r36370-5369699684)
 ```
 
 **banIP search information**  
@@ -385,7 +388,10 @@ nftables supports the atomic loading of firewall rules (incl. elements), which i
 * point `ban_basedir`, `ban_reportdir`, `ban_backupdir` and `ban_errordir` to an external usb drive or ssd
 * set `ban_cores` to `1` (only useful on a multicore system) to force sequential feed processing. The autodetected value is additionally capped to the available memory; a manually set value is always used as-is and is never lowered
 * set `ban_splitsize` e.g. to `1024` to split the load of an external Set after every 1024 lines/elements
-* set `ban_nftcount` to `0` to deactivate the CPU- and memory-intensive creation of counter elements at chain / Set level. With this setting, all packet counters are disabled, the Set Reporting will show zero values for these even when the protection rules are actively dropping traffic. Only the DoS protection counters (`syn-flood`, `udp-flood`, `icmp-flood`, etc.) are always enabled.
+* set `ban_nftcount` to `0` to deactivate the CPU- and memory-intensive creation of counter elements at Set level and the counters of the base chain rules. The feed rule counters and the DoS protection counters (`syn-flood`, `udp-flood`, `icmp-flood`, etc.) are always enabled, so the Set Reporting still shows the packet totals per Set.
+
+**DoS protection thresholds and burst limits**  
+The ICMP, SYN and UDP flood safeguards in the prerouting chain use nft rate limits with a token bucket: `ban_icmplimit`, `ban_synlimit` and `ban_udplimit` set the sustained rate in packets per second, `ban_icmpburstlimit`, `ban_synburstlimit` and `ban_udpburstlimit` set the bucket size in packets (default `5`). Each limiter is shared across all matching WAN traffic of its protocol, not tracked per peer or port. Increasing the burst limit permits a larger short spike, it does not change the sustained rate. Note that UDP packets of a flow remain in conntrack state `new` until the first reply is seen, so a client that sends several packets before the first reply consumes several tokens at once. VPN protocols with junk/padding packets prior to the handshake (e.g. AmneziaWG) may exceed the default burst of `5`, in this case raise `ban_udpburstlimit` accordingly, e.g. to `32`. Empty, zero or non-numeric burst values fall back to `5`.
 
 **Sensible choice of blocklists**  
 The following feeds are just my personal recommendation as an initial setup:
@@ -400,7 +406,7 @@ This is the single most common source of confusion, so it's worth understanding 
 banIP filters on the **connection level** (source/destination IP), not on content. The default chain of a feed therefore has to match **who initiates the unwanted connection**:
 
 * **Inbound** (WAN-Input + WAN-Forward): blocks connections that come **from the internet towards you**. This is the right direction for the large majority of reputation feeds, which list the **source** IPs of attackers, scanners, brute-forcers and spam senders (`cinsscore`, `debl`, `dshield`, `firehol*`, `bruteforceblock`, `uceprotect*`, …). A fail2ban-style feed only makes sense inbound.
-* **Outbound** (LAN-Forward): blocks connections your **own LAN clients initiate towards** a listed IP. This is the right direction for feeds that list destinations your devices should never reach: malware-download hosts, command-and-control servers, DoH/DNS bypass endpoints and threat IPs (`doh`, `dns`, `hagezi`, `feodo`, `urlhaus`, `urlvir`, `webclient`).
+* **Outbound** (LAN-Forward): blocks connections your **own LAN clients initiate towards** a listed IP. This is the right direction for feeds that list destinations your devices should never reach: malware-download hosts, command-and-control servers, DoH/DNS bypass endpoints and threat IPs (`doh`, `dns`, `hagezi`, `feodo`, `urlhaus`, `threatfox`, `webclient`).
 * **Both**: feeds where the risk genuinely exists in both directions default to `inout` (`spamhaus`, `threat`, `threatview`, `tor`, `proxy`, `vpn`, `vpndc`).
 
 The classic mistake: enabling a malware-URL / C2 feed like `urlhaus` in the **inbound** chain and expecting it to stop a LAN client from downloading malware. It won't — the client is the one opening the connection, so only the **outbound** chain can intercept it. These feeds ship with sensible defaults (outbound or both), but if you maintain your own custom feeds, keep this rule of thumb in mind.
@@ -429,9 +435,9 @@ dropbear : 'Exit before auth from'
 LuCI     : 'luci: failed login'
 sshd1    : 'error: maximum authentication attempts exceeded'
 sshd2    : 'sshd.*Connection closed by.*\[preauth\]'
-asterisk : 'SecurityEvent=\"InvalidAccountID\".*RemoteAddress='
-openvpn  : 'TLS Error: could not determine wrapping from \[AF_INET\]'
-AdGuard  : 'AdGuardHome.*\[error\].*/control/login: from ip'
+asterisk : 'SecurityEvent="InvalidAccountID".*RemoteAddress='
+openvpn  : 'TLS Error: could not determine wrapping from \[AF_INET'
+AdGuard  : 'AdGuardHome.*\[error\].*url=/control/login status=40[13] ip='
 Remote   : 'received a suspicious remote IP'
 ```
 
@@ -441,8 +447,19 @@ For every matched line banIP picks the attacker's address out of the log entry. 
 Some formats instead lead with the source IP — most notably web-server access logs, where the client address is the first field. For those, prefix the term with `first:`:
 
 ```
-nginx : 'first:"[A-Z]+ /wp-login\.php[^"]*" 40[13]'
+nginx    : 'first:"[A-Z][A-Z]* /wp-login\.php[^"]*" 40[13]'
+haproxy1 : 'first:haproxy\[.* SSL handshake failure .*error:.*:wrong version number'
+haproxy2 : 'first:haproxy\[.* SSL handshake failure .*error:.*:http request'
+haproxy3 : 'first:haproxy\[.* SSL handshake failure .*error:.*:unsupported protocol'
+haproxy4 : 'first:haproxy\[.* SSL handshake failure .*error:.*:no shared cipher'
+haproxy5 : 'first:haproxy\[.* SSL handshake failure .*error:.*:bad key share'
 ```
+
+Please note: the log terms are POSIX basic regular expressions (as used by `logread -e`), i.e. `+`, `?`, `|` and `{}` are plain characters - use e.g. `[A-Z][A-Z]*` instead of `[A-Z]+`. haproxy logs IPv6 client addresses without brackets (`<ip>:<port>`), so the port can't be separated reliably from the address - with haproxy only IPv4 client addresses are extracted reliably.
+
+The log terms are checked on start of the log monitor: invalid terms, terms with back-references (e.g. `\(a\)\1`) and terms matching an empty line (e.g. `.*` or `a\|`) are skipped with an info message in the system log, all other terms stay active.
+
+The log monitor runs in its own procd instance `banip-monitor` of the banIP service (sub-command `monitor` of the service script), procd restarts it on changes of the monitor related options and respawns it on errors, the banIP service run itself ends after the Sets are loaded. On start the log monitor waits until the initial setup of the banIP Sets is finished. The allow- and blocklist Sets are cached by the log monitor, all caches are refreshed with the next block request after each banIP run and uplink change, the blocklist cache additionally after half of `ban_nftexpiry` (between 30 and 300 seconds).
 
 The `first:`/`last:` prefix is parsed off before matching and applies only to that single term, so terms with different anchors can be mixed freely.
 
@@ -450,10 +467,15 @@ Please note: `first:` only fits formats where the source IP is genuinely the fir
 
 You find the `Log Terms` option in LuCI under the `Log Settings` tab. Feel free to add more log terms to meet your needs and protect additional services.
 
+Please note: banIP accepts packets of already established sessions before the Sets are evaluated, therefore a ban as such only applies to new connections. This is sufficient for SSH, e.g. dropbear logs `Exit before auth from` when the session ends and closes a connection after 10 failed attempts anyway. Services that accept many login attempts within one persistent connection, e.g. LuCI or other web applications with HTTP keep-alive exposed to the internet, could still be used over a connection that was established before the ban. Therefore the log monitor flushes all conntrack entries of a banned IP right away (via `/proc/net/nf_conntrack`, provided by an OpenWrt kernel patch), so that the next packet of such a session hits the regular inbound rules and gets dropped.
+
 **Allow-/Blocklist handling**  
 banIP supports local allow- and block-lists, MAC/IPv4/IPv6 addresses (incl. ranges in CIDR notation) or domain names. These files are located in /etc/banip/banip.allowlist and /etc/banip/banip.blocklist.
 Unsuccessful login attempts or suspicious requests will be tracked and added to the local blocklist (see the `ban_autoblocklist` option). The blocklist behaviour can be further tweaked with the `ban_nftexpiry` option.
+With `ban_autoblocksubnet` the RDAP range of an offending address must contain the address and is limited to one /24 (IPv4) resp. /48 (IPv6), larger ranges fall back to the /24 resp. /64 of the address.
+Elements added by the log monitor, including the RDAP ranges of an offending address, expire after `ban_nftexpiry`, but every new hit within an existing range resets its timeout. As the Sets use `auto-merge`, overlapping or adjacent ranges are also combined into a single larger element. A network under continuous attack can therefore stay in the blocklist far beyond the configured expiry and grow over time - this is intended behaviour, not a stale entry.
 Depending on the options `ban_autoallowlist` and `ban_autoallowuplink` the uplink subnet or the uplink IP will be added automatically to local allowlist.
+Entries in CIDR notation always refer to the whole network - set host bits are masked by nftables, e.g. `192.168.1.5/24` ends up as `192.168.1.0/24` in the Set and `2001:db8::e65f:1:2:3/64` as `2001:db8::/64`. To allow or block a single host omit the prefix length or use /32 resp. /128.
 Furthermore, you can reference external Allowlist URLs with additional IPv4 and IPv6 feeds (see `ban_allowurl`).
 Both local lists also accept domain names as input to allow IP filtering based on these names. The corresponding IPs (IPv4 & IPv6) will be extracted and added to the Sets.
 
@@ -507,19 +529,19 @@ BCP38 (**B**est **C**urrent **P**ractice, RFC 2827) defines ingress filtering to
 In banIP, the BCP38 implementation uses nftables’ FIB lookup to enforce this. It checks whether the packet’s source address is not valid for the incoming interface or whether the routing table reports no route for this source on this interface. Packets that fail this check are dropped.
 
 **Reporting Counter behavior**  
-The `ban_nftcount` option globally controls all Reporting counters in the banIP table — both per-Set element counters and chain rule counters. Default is `0` (disabled) to keep memory usage and CPU overhead low on constrained devices. Only the DoS protection counters (`cnt_synflood`, `cnt_udpflood`, `cnt_icmpflood`, `cnt_tcpinvalid`, `cnt_ctinvalid`, `cnt_bcp38`) become always populated and visible in `/etc/init.d/banip report`.
+The `ban_nftcount` option controls the per-Set element counters and the counters of the base chain rules (`pre-routing`, `wan-input`, `wan-forward`, `lan-forward`). Default is `0` (disabled) to keep memory usage and CPU overhead low on constrained devices. The feed rule counters (one per Set and direction) and the DoS protection counters (`cnt_synflood`, `cnt_udpflood`, `cnt_icmpflood`, `cnt_tcpinvalid`, `cnt_ctinvalid`, `cnt_bcp38`) are always populated and visible in `/etc/init.d/banip report`.
 
 When enabled (`ban_nftcount=1`):
 * every Set element gets its own packet/byte counter (memory cost: ~16 bytes per element, so ~1.6 MB for a 100k-element feed)
-* all chain rules count packets and bytes
+* the base chain rules count packets and bytes
 * the GeoIP Map (`ban_map=1`) becomes available, as it requires per-element counters to identify hit IPs
 
 When disabled (`ban_nftcount=0`):
 * memory footprint is minimal, suitable for low memory routers
-* the Set Reporting still works structurally, but packet counts will all read as zero
+* the Set Reporting shows the packet totals per Set, but no per-element hits
 * the GeoIP Map cannot be enabled
 
-For most modern routers with ≥512 MB RAM, enabling `ban_nftcount` is recommended for full visibility into what banIP is actually blocking.
+The runtime status and the Set Reporting read the Sets one by one from the plain text listing, so the additional userspace memory with `ban_nftcount=1` stays small. Enabling `ban_nftcount` is recommended for full visibility into what banIP is actually blocking, on low memory routers (256 MB RAM) with large Sets keep an eye on the memory usage during reloads and reports.
 
 **Log Limit / Options**  
 All log rules (prerouting flood protection, inbound and outbound feeds) share a single nft limit named `loglimit`. The default of 10/second with burst 5 is intentionally aligned with typical kernel printk rate limits, so banIP log messages are not dropped by the kernel. Tune via `ban_logratelimit` and `ban_logburstlimit` accordingly if you have adjusted the kernel defaults. Set the `ban_logratelimit` to `0` to disable rate limiting entirely, e.g. when using ulogd or other userspace log handlers without printk constraints.
@@ -528,7 +550,7 @@ All log rules (prerouting flood protection, inbound and outbound feeds) share a 
 banIP includes a powerful reporting tool on the Set Reporting tab which shows the latest NFT banIP Set statistics. To get the latest statistics always press the "Refresh" button.
 In addition to a tabular overview banIP reporting includes a GeoIP map in a modal popup window/iframe that shows the geolocation of your own uplink addresses (in green) and the locations of potential attackers (in red). To enable the GeoIP Map set the following options (in "Feed/Set Settings" config tab):
 
-* set `ban_nftcount` to `1` to enable the nft counter for every Set element
+* set `ban_nftcount` to `1` to enable the nft counter for every Set element and the base chain rules
 * set `ban_map` to `1` to include the external components listed below and activate the GeoIP map
 
 To make this work, banIP uses the following external components:
@@ -539,15 +561,13 @@ The basemap is no longer pulled from a tile service. CARTO started to require an
 
 **Optional: a higher detail basemap**
 
-The shipped 1:110m outlines are coarse around Scandinavia, the Greek islands and the smaller island states. If you want sharper coastlines, build the 1:50m variant with [mapshaper](https://github.com/mbloch/mapshaper) and drop it next to the shipped file. LuCI looks for it on every map run and falls back to the shipped outlines when it is missing, no config option is involved:
+The shipped 1:110m outlines are coarse around Scandinavia, the Greek islands and the smaller island states. For sharper coastlines, prebuilt 1:50m variants are available at [json-basemaps](https://github.com/dibdot/json-basemaps): `normal` (~325 kB, larger islands) and `fine` (~750 kB, nearly all smaller islands). LuCI looks for the optional `world-50m.json` next to the shipped file on every map run and falls back to the shipped outlines when it is missing, no config option is involved. To install e.g. the `normal` variant, run on the router:
 
 ```
-curl -sSLo ne50.geojson https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_admin_0_countries.geojson
-mapshaper ne50.geojson -filter-fields -simplify 5% keep-shapes -o force precision=0.01 format=geojson world-50m.json
-scp world-50m.json root@openwrt:/www/luci-static/resources/view/banip/
+uclient-fetch -O /www/luci-static/resources/view/banip/world-50m.json https://raw.githubusercontent.com/dibdot/json-basemaps/main/normal/world-50m.json
 ```
 
-The result is roughly 105 kB, about three times the shipped file. Please note: this file is not part of any package, so it is removed on sysupgrade unless you add its path to `/etc/sysupgrade.conf`, and it stays behind when `luci-app-banip` is uninstalled.
+For the `fine` variant replace `normal` with `fine` in the URL, to go back to the shipped outlines simply remove the file. Please note: this file is not part of any package, so it is removed on sysupgrade unless you add its path to `/etc/sysupgrade.conf`, and it stays behind when `luci-app-banip` is uninstalled.
 
 Please note: the free ip-api.com batch endpoint is rate limited to 15 requests per minute per source IP. Requests beyond that limit are throttled with HTTP 429, and constantly exceeding the limit gets the IP banned for an hour — in both cases the affected part of the map stays empty and banIP logs an info message. To stay below the limit banIP collects the top listed elements of all Sets, deduplicates them and resolves them in batch requests of 100 IPs each (the maximum the endpoint accepts), capped at 15 requests per report run. Elements beyond ~1500 are left out of the map and banIP logs an info message. A report regenerated within 60 seconds of the last geo lookup reuses its map data instead of querying the service again. Please note that other clients behind the same public IP count against the same limit.
 
@@ -555,7 +575,7 @@ Please note: the free ip-api.com batch endpoint is rate limited to 15 requests p
 banIP ships a basic cgi interface in `/www/cgi-bin/banip` to receive remote logging events (disabled by default). The cgi interface evaluates logging events via GET or POST request (see examples below). To enable the cgi interface set the following options:
 
 * set `ban_remotelog` to `1` to enable the cgi interface
-* set `ban_remotetoken` to a secret transfer token, allowed token characters consist of '[A-Za-z]', '[0-9]', '.' and ':'
+* set `ban_remotetoken` to a secret transfer token of 16 to 64 characters, allowed token characters consist of '[A-Za-z]', '[0-9]', '.' and ':'
 * add the remote logging event to the logterm
 
 Examples to transfer remote logging events from an internal server to banIP via cgi interface:
@@ -569,12 +589,12 @@ Please note: for security reasons use this cgi interface only internally and onl
 By default banIP uses the following pre-configured download options:
 
 ```
-    * curl: --connect-timeout 20 --retry-delay 10 --retry 4 --retry-max-time 80 --retry-all-errors --fail --silent --show-error --location -o
+    * curl: --connect-timeout 20 --speed-time 20 --retry-delay 10 --retry 4 --retry-connrefused --fail --silent --globoff --show-error --location -o
     * wget: --no-cache --no-cookies --timeout=20 --waitretry=10 --tries=5 --retry-connrefused -O
     * uclient-fetch: --timeout=20 -O
 ```
 
-The retry-related values shown above are derived from `ban_fetchretry` (default `5`): for curl `--retry` is `ban_fetchretry - 1` and `--retry-max-time` is `(ban_fetchretry - 1) * 20`, for wget `--tries` equals `ban_fetchretry`. To override the defaults set `ban_fetchretry`, `ban_fetchinsecure` or globally `ban_fetchparm` to your needs.
+The retry-related values shown above are derived from `ban_fetchretry` (default `5`): for curl `--retry` is `ban_fetchretry - 1`, for wget `--tries` equals `ban_fetchretry`. To adjust the defaults set `ban_fetchretry` or `ban_fetchinsecure` to your needs, the download parameters themselves are not configurable.
 
 **Configure E-Mail notifications via `msmtp`**  
 To use the email notification you must install and configure the package `msmtp`.
@@ -631,19 +651,37 @@ A feed is a single JSON object, keyed by a unique feed name (no spaces, no speci
 The object supports the following fields:
 
 | Field   | Required | Description                                                                                                              |
-| :------ | :------: | :--------------------------------------------------------------------------------------------------------------------- |
+| :------ | :------: | :----------------------------------------------------------------------------------------------------------------------- |
 | url_4   | yes\*    | download URL of the IPv4 list. \*at least one of `url_4`/`url_6` must be present                                         |
-| url_6   | yes\*    | download URL of the IPv6 list. May point to the **same** URL as `url_4` if the source mixes IPv4 and IPv6 in one file   |
-| rule    | yes      | the parsing ruleset, max. 4 space separated parameters (see below)                                                      |
-| chain   | yes      | the default chain/direction: `in`, `out` or `inout` (see below)                                                         |
-| descr   | yes      | a short human-readable description shown in LuCI and the feed table                                                     |
-| flag    | no       | optional, space separated list of extra options: archive format and/or protocol/port limitations (see below)           |
+| url_6   | yes\*    | download URL of the IPv6 list. May point to the **same** URL as `url_4` if the source mixes IPv4 and IPv6 in one file    |
+| rule    | yes      | the parsing ruleset, max. 4 space separated parameters (see below)                                                       |
+| chain   | yes      | the default chain/direction: `in`, `out` or `inout` (see below)                                                          |
+| descr   | yes      | a short human-readable description shown in LuCI and the feed table                                                      |
+| flag    | no       | optional, space separated list of extra options: archive format and/or protocol/port limitations (see below)             |
 
 **The `url_4` / `url_6` fields**  
 Each address family is fetched and processed independently. Three cases:
 * IPv4-only source: set `url_4` only, omit `url_6`
 * separate IPv4 and IPv6 files: set both to their respective URLs (e.g. `doh`, `spamhaus`)
 * a single dual-stack file that mixes v4 and v6 entries: point both `url_4` and `url_6` at that same URL. banIP fetches it only once and process it for each family and the per-family regex extracts the matching addresses; the non-matching lines are simply ignored. (e.g. `threatview`, which ships v4 and v6 in one file).
+
+The `country` and `asn` feeds are special: banIP fetches one file per selected country code / ASN, so their URLs are templates. The placeholder is replaced by the configured value as-is, so country codes have to be lowercase, just like in banip.countries. The placeholder `{country}` is replaced by the lowercase ISO country code, `{asn}` by the bare AS number, e.g. `https://www.ipdeny.com/ipblocks/data/aggregated/{country}-aggregated.zone` or `https://asn.ipinfo.app/api/text/list/AS{asn}`. A URL without placeholder is treated as a base path and gets the legacy suffix appended (`<cc>-aggregated.zone` resp. `AS<asn>`), so older custom feed files keep working. The placeholder can sit anywhere in the URL, which allows to switch the country source to a differently structured one. Example for a GeoLite2-based alternative, which ships IPv4 and IPv6 in one file per country:
+
+```json
+	"country":{
+		"url_4": "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/{country}.txt",
+		"url_6": "https://raw.githubusercontent.com/Loyalsoldier/geoip/release/text/{country}.txt",
+		"rule": "feed 1",
+		"chain": "in",
+		"descr": "country blocks (GeoLite2)"
+	},
+```
+
+Pointing `url_4` and `url_6` at the same file is the dual-stack case described above, so each country file is downloaded only once and processed for both address families. This source includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com - its use is subject to the MaxMind GeoLite End User License Agreement.
+
+Keep in mind that alternative sources come with their own license terms, which you have to check yourself, and that they differ in semantics (geolocation vs. RIR allocation), granularity (set sizes and memory footprint may grow considerably) and code coverage (a missing country file only logs a download failure for that code).
+
+Some feed sources require a personal API or auth-key in the download URL. Set the key with the `ban_authkey` option (LuCI: Feed Selection tab), banIP replaces the `{authkey}` placeholder in the feed URL with this key, so it can be used in custom feeds as well. As long as no valid key is set (allowed characters: `A-Z a-z 0-9 _ -`), feeds with this placeholder are skipped with an info message in the log. Download utilities may print the full URL in the debug error log, so banIP masks the key there as `<authkey>`. Only one key is supported, so all feeds with this placeholder share it. The shipped `urlhaus` and `threatfox` feeds use this mechanism and require a free abuse.ch Auth-Key, available at https://auth.abuse.ch - one key works for both.
 
 **The `rule` field**  
 The rule consists of max. 4 individual, space separated parameters:
@@ -667,7 +705,7 @@ A space separated list of extra options:
 * `gz`: the source is gzip-compressed and will be decompressed before parsing (e.g. `backscatterer`, `ipthreat`, `uceprotect*`)
 * protocol/port limitation — one or both of `tcp` / `udp` followed by one or more destination ports or port ranges. This restricts the feed's rules to those destination ports, which is mainly useful for outbound feeds to cut false positives.  
 Examples:  
-  * `tcp udp 80 443`: limit to HTTP/HTTPS (e.g. `doh`, `hagezi`, `feodo`, `urlhaus`, `urlvir`, `webclient`)
+  * `tcp udp 80 443`: limit to HTTP/HTTPS (e.g. `doh`)
   * `tcp udp 53 853`: limit to plain DNS and DNS-over-TLS (e.g. `dns`)
   * `tcp 22`: limit to SSH
   * `tcp 5060-5061 udp 5060`: mix of single ports and ranges

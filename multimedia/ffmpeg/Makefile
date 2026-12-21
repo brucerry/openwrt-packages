@@ -24,12 +24,12 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ffmpeg
-PKG_VERSION:=9.0.1
-PKG_RELEASE:=1
+PKG_VERSION:=9.1
+PKG_RELEASE:=5
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://ffmpeg.org/releases/
-PKG_HASH:=cf38e0e28c7e5605942c4a77755349b0145804a397af37eb1fb4c77cb237f635
+PKG_HASH:=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 PKG_MAINTAINER:=Mirko Vogt <mirko-openwrt@nanl.de>, \
 		Daniel Golle <daniel@makrotopia.org>
 
@@ -302,10 +302,12 @@ $(call Package/libffmpeg/Default)
 	+FFMPEG_LIBDRM:libdrm \
 	+FFMPEG_V4L2_REQUEST:libdrm \
 	+FFMPEG_V4L2_REQUEST:libudev \
+	+FFMPEG_VAAPI:libva \
 	+FFMPEG_LIBV4L2:libv4l \
 	+FFMPEG_TLS_GNUTLS:libgnutls \
 	+FFMPEG_TLS_OPENSSL:libopenssl \
 	+FFMPEG_TLS_MBEDTLS:libmbedtls \
+	+FFMPEG_LIBDAV1D:libdav1d \
 	+FFMPEG_LIBOPUS:libopus \
 	+FFMPEG_LIBVORBIS:libvorbis \
 	+FFMPEG_LIBVPX:libvpx \
@@ -316,13 +318,10 @@ $(call Package/libffmpeg/Default)
 	+FFMPEG_SHINE:shine \
 	+FFMPEG_LIBX264:libx264 \
 	+FFMPEG_FDK_AAC:fdk-aac
-  # prepared, disabled until the libva / dav1d packages exist in the feeds
-  # (the matching options in Config.in are commented out as well):
-  #	+FFMPEG_VAAPI:libva
-  #	+FFMPEG_LIBDAV1D:libdav1d
   VARIANT:=default
+  # libffmpeg is a superset of libffmpeg-mini, so let it provide that and
   # transitional aliases for packages still depending on the now gone ones
-  PROVIDES:=libffmpeg-full libffmpeg-audio-dec
+  PROVIDES:=libffmpeg-mini libffmpeg-full libffmpeg-audio-dec
 endef
 
 # The menu is not guarded by PACKAGE_libffmpeg: its options pull their
@@ -344,6 +343,7 @@ $(call Package/libffmpeg/Default)
   TITLE+= (mini)
   VARIANT:=mini
   CONFLICTS:=libffmpeg
+  DEFAULT_VARIANT:=1
 endef
 
 define Package/libffmpeg-mini/description
@@ -407,7 +407,8 @@ FFMPEG_CONFIGURE:= \
 	--disable-libdrm \
 	--disable-v4l2-m2m \
 	--disable-v4l2-request \
-	--disable-libudev
+	--disable-libudev \
+	--disable-libcurl
 # Everything configure would autodetect on a Linux host is switched off
 # explicitly above. --disable-autodetect already implies this; the explicit
 # list documents the intent and is independent of changes to configure's
@@ -465,6 +466,14 @@ ifeq ($(ARCH),x86_64)
 	FFMPEG_CONFIGURE+= --enable-lto
 endif
 
+# e500 cores (8540, 8548) trap on dcbzl and on the 4xx maclhw/mullhw.
+# configure does not disable them for these --cpu names, so do it here.
+ifneq ($(filter 8540 8548,$(REAL_CPU_TYPE)),)
+	FFMPEG_CONFIGURE+= \
+		--disable-dcbzl \
+		--disable-ppc4xx
+endif
+
 ifeq ($(CONFIG_FFMPEG_X86ASM),y)
   FFMPEG_CONFIGURE += --enable-x86asm
 else
@@ -500,10 +509,6 @@ ifeq ($(BUILD_VARIANT),default)
   # option. Kodi requires it.
   # v4l2-request/libudev: options from patches/120-v4l2-request-*.patch, see
   # the common block above.
-  # vaapi/libdav1d: literal --disable until the libva / dav1d packages exist
-  # in the feeds; then restore $(call FFMPEG_OPT,FFMPEG_VAAPI,vaapi),
-  # $(call FFMPEG_OPT,FFMPEG_LIBDAV1D,libdav1d) and, for manual component
-  # selection, --enable-hwaccel=*_vaapi / --enable-decoder=libdav1d.
   FFMPEG_CONFIGURE+= \
 	$(call FFMPEG_OPT,FFMPEG_GPL,gpl) \
 	$(call FFMPEG_OPT,FFMPEG_GPL,postproc) \
@@ -515,7 +520,7 @@ ifeq ($(BUILD_VARIANT),default)
 	$(call FFMPEG_OPT,FFMPEG_V4L2_M2M,v4l2-m2m) \
 	$(call FFMPEG_OPT,FFMPEG_V4L2_REQUEST,v4l2-request) \
 	$(call FFMPEG_OPT,FFMPEG_V4L2_REQUEST,libudev) \
-	--disable-vaapi \
+	$(call FFMPEG_OPT,FFMPEG_VAAPI,vaapi) \
 	$(call FFMPEG_OPT,FFMPEG_LIBV4L2,libv4l2) \
 	$(call FFMPEG_OPT,FFMPEG_TLS_GNUTLS,gnutls) \
 	$(call FFMPEG_OPT,FFMPEG_TLS_OPENSSL,openssl) \
@@ -523,7 +528,7 @@ ifeq ($(BUILD_VARIANT),default)
 	$(call FFMPEG_OPT,FFMPEG_BZLIB,bzlib) \
 	$(call FFMPEG_OPT,FFMPEG_LZMA,lzma) \
 	$(call FFMPEG_OPT,FFMPEG_ICONV,iconv) \
-	--disable-libdav1d \
+	$(call FFMPEG_OPT,FFMPEG_LIBDAV1D,libdav1d) \
 	$(call FFMPEG_OPT,FFMPEG_LIBOPUS,libopus) \
 	$(call FFMPEG_OPT,FFMPEG_LIBVORBIS,libvorbis) \
 	$(call FFMPEG_OPT,FFMPEG_LIBVPX,libvpx) \
@@ -560,9 +565,11 @@ ifeq ($(BUILD_VARIANT),default)
 		$(call FFMPEG_ENABLE_IF,parser,$(FFMPEG_PARSERS),CONFIG_FFMPEG_PARSER) \
 		$(call FFMPEG_ENABLE_IF,protocol,$(FFMPEG_PROTOCOLS),CONFIG_FFMPEG_PROTOCOL) \
 		$(if $(CONFIG_FFMPEG_DECODER_adpcm),--enable-decoder=adpcm_*) \
+		$(if $(CONFIG_FFMPEG_LIBDAV1D),--enable-decoder=libdav1d) \
 		$(if $(CONFIG_FFMPEG_TLS_NONE),,--enable-protocol=tls --enable-protocol=https) \
 		$(if $(CONFIG_FFMPEG_V4L2_M2M),--enable-decoder=*_v4l2m2m --enable-encoder=*_v4l2m2m) \
 		$(if $(CONFIG_FFMPEG_V4L2_REQUEST),--enable-hwaccel=*_v4l2request) \
+		$(if $(CONFIG_FFMPEG_VAAPI),--enable-hwaccel=*_vaapi) \
 		$(if $(CONFIG_FFMPEG_LIBOPUS),--enable-decoder=libopus --enable-encoder=libopus) \
 		$(if $(CONFIG_FFMPEG_LIBVORBIS),--enable-encoder=libvorbis) \
 		$(if $(CONFIG_FFMPEG_LIBVPX),--enable-decoder=libvpx_vp8 --enable-decoder=libvpx_vp9 --enable-encoder=libvpx_vp8 --enable-encoder=libvpx_vp9) \
@@ -615,6 +622,10 @@ endef
 
 define Build/Compile
 	+$(MAKE) $(PKG_JOBS) -C $(PKG_BUILD_DIR) \
+		CC="$(TARGET_CC)" \
+		CXX="$(TARGET_CXX)" \
+		AS="$(TARGET_CC)" \
+		LD="$(TARGET_CC)" \
 		DESTDIR="$(PKG_INSTALL_DIR)" \
 		all install
 endef

@@ -8,13 +8,13 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=ocserv
-PKG_VERSION:=1.5.0
+PKG_VERSION:=1.6.1
 PKG_RELEASE:=1
 PKG_BUILD_FLAGS:=no-mips16
 
 PKG_SOURCE:=$(PKG_NAME)-$(PKG_VERSION).tar.xz
 PKG_SOURCE_URL:=https://www.infradead.org/ocserv/download/
-PKG_HASH:=42ced08958b9576ab134fcb7bdc7f8df5e13214fd147855f99021fedcf0eedbe
+PKG_HASH:=a4d9952852e6db7b2607af9187d34ce5559a4bf21873826a876a1c71ba6fa2af
 
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_LICENSE_FILES:=COPYING
@@ -61,7 +61,9 @@ MESON_ARGS += \
 	-Dlz4=disabled \
 	-Dfirewall-script=nftables \
 	-Dlocal-talloc=true \
-	-Dsock-diag=disabled
+	-Dsock-diag=disabled \
+	-Dlibwrap=disabled \
+	-Dtests=false
 
 # Conditional features derived from Config.in
 MESON_ARGS += -Dpam=$(if $(CONFIG_OCSERV_PAM),enabled,disabled)
